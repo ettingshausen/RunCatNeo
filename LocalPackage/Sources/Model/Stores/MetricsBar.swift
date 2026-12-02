@@ -54,7 +54,7 @@ public final class MetricsBar: Composable {
     /// Bumped whenever the runner frames change; renderers diff on this
     /// instead of comparing NSImages by value.
     public private(set) var touchBarRunnerVersion = 0
-    public let isPreview: Bool
+    public let isPreview = ProcessInfo.isPreview
     public let action: (Action) async -> Void
 
     @ObservationIgnored private let touchBarRunnerImageProvider: (@MainActor (String) -> NSImage?)?
@@ -69,7 +69,6 @@ public final class MetricsBar: Composable {
         keyboardBatteries: [BluetoothKeyboardInfo] = [],
         customMetricsBundles: [CustomMetricsBundle] = [],
         touchBarRunnerImageProvider: (@MainActor (String) -> NSImage?)? = nil,
-        isPreview: Bool? = nil,
         action: @escaping (Action) async -> Void = { _ in }
     ) {
         self.appStateClient = appDependencies.appStateClient
@@ -83,7 +82,6 @@ public final class MetricsBar: Composable {
         self.keyboardBatteries = keyboardBatteries
         self.customMetricsBundles = customMetricsBundles
         self.touchBarRunnerImageProvider = touchBarRunnerImageProvider
-        self.isPreview = isPreview ?? ProcessInfo.isPreview
         self.action = action
     }
 

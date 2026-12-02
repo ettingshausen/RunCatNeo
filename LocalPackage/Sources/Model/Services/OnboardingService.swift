@@ -19,17 +19,21 @@
  */
 
 import DataSource
+import Foundation
 
-public struct OnboardingService {
+struct OnboardingService {
     private let deviceModelClient: DeviceModelClient
     private let userDefaultsRepository: UserDefaultsRepository
 
-    public init(_ appDependencies: AppDependencies) {
+    init(_ appDependencies: AppDependencies) {
         self.deviceModelClient = appDependencies.deviceModelClient
         self.userDefaultsRepository = .init(appDependencies.userDefaultsClient)
     }
 
-    public func needsOnboarding() -> Bool {
-        deviceModelClient.current()?.displayCutout != nil && !userDefaultsRepository.hasShownOnboarding
+    func needsOnboarding() -> Bool {
+        if ProcessInfo.alwaysShowsOnboarding {
+            return true
+        }
+        return deviceModelClient.current()?.displayCutout != nil && !userDefaultsRepository.hasShownOnboarding
     }
 }

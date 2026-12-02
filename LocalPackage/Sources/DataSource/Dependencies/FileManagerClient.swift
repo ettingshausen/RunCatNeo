@@ -38,6 +38,7 @@ public struct FileManagerClient: DependencyClient {
     public var homeDirectory: @Sendable () -> URL
     public var fileURLs: @Sendable (URL, String) -> [URL]
     public var fileInfo: @Sendable (URL) -> FileInfo?
+    public var attributesOfItem: @Sendable (String) throws -> [FileAttributeKey: Any]
 
     public static let liveValue = Self(
         urls: { FileManager.default.urls(for: $0, in: $1) },
@@ -66,7 +67,8 @@ public struct FileManagerClient: DependencyClient {
                 return nil
             }
             return FileInfo(size: Int64(size), modificationDate: date)
-        }
+        },
+        attributesOfItem: { try FileManager.default.attributesOfItem(atPath: $0) }
     )
 
     public static let testValue = Self(
@@ -76,6 +78,7 @@ public struct FileManagerClient: DependencyClient {
         removeItem: { _ in },
         homeDirectory: { URL(filePath: "/Users/user") },
         fileURLs: { _, _ in [] },
-        fileInfo: { _ in nil }
+        fileInfo: { _ in nil },
+        attributesOfItem: { _ in [:] }
     )
 }

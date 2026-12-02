@@ -31,6 +31,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         appStateClient.withLock {
             $0.name = Bundle.main.bundleDisplayName
             $0.version = Bundle.main.bundleVersion
+            $0.languageCode = Bundle.main.preferredLocalizations.first
             $0.subscriptionGroupID = Bundle.main.subscriptionGroupID
             $0.isDirectDistribution = ProcessInfo.needsDirectDistribution || Bundle.main.isDirectDistribution
         }
@@ -56,6 +57,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let systemMetricsService = SystemMetricsService(appDependencies)
         let keyboardBatteryService = KeyboardBatteryService(appDependencies)
         let aiTokenUsageService = AITokenUsageService(appDependencies)
+        let runnerAnnouncementService = RunnerAnnouncementService(appDependencies)
         let runnerService = RunnerService(appDependencies)
         let touchBarMetricsService = TouchBarMetricsService(appDependencies)
         self.touchBarMetricsService = touchBarMetricsService
@@ -83,6 +85,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                         if userDefaultsRepository.aiTokenUsageConfiguration.isEnabled {
                             aiTokenUsageService.startMonitoring()
                         }
+                    }
+                }
+                group.addTask {
+                    let publisher = nsWorkspaceClient.publisher(NSWorkspace.didWakeNotification)
+                        .map { _ in () }
+                        .prepend(())
+                    for await _ in publisher.bufferedValues() {
+                        await runnerAnnouncementService.checkForAnnouncement()
                     }
                 }
                 group.addTask {

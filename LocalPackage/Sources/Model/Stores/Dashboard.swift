@@ -39,7 +39,7 @@ public final class Dashboard: Composable {
     public var aiTokenUsage: AITokenUsage?
     public var customMetricsBundles: [CustomMetricsBundle]
     public var displayedDate: Date
-    public let isPreview: Bool
+    public let isPreview = ProcessInfo.isPreview
     public let dashboardMenu: DashboardMenu
     public let action: (Action) async -> Void
 
@@ -52,7 +52,6 @@ public final class Dashboard: Composable {
         fanInfo: FanInfo? = nil,
         customMetricsBundles: [CustomMetricsBundle] = [],
         displayedDate: Date? = nil,
-        isPreview: Bool? = nil,
         dashboardMenu: DashboardMenu? = nil,
         action: @escaping (Action) async -> Void =  { _ in }
     ) {
@@ -66,7 +65,6 @@ public final class Dashboard: Composable {
         self.fanInfo = fanInfo
         self.customMetricsBundles = customMetricsBundles
         self.displayedDate = displayedDate ?? dateClient.now()
-        self.isPreview = isPreview ?? ProcessInfo.isPreview
         weak var weakSelf: Dashboard? = nil
         self.dashboardMenu = dashboardMenu ??
             .init(appDependencies, action: { await weakSelf?.send(.dashboardMenu($0)) })

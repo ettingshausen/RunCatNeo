@@ -25,7 +25,9 @@ extension String {
     static let hasShownOnboarding = "HAS_SHOWN_ONBOARDING"
     static let isFlippedHorizontally = "IS_FLIPPED_HORIZONTALLY"
     static let keyboardBatteryConfiguration = "KEYBOARD_BATTERY_CONFIGURATION"
+    static let latestKnownRunnerReleasedDate = "LATEST_KNOWN_RUNNER_RELEASED_DATE"
     static let metricsBarConfiguration = "METRICS_BAR_CONFIGURATION"
+    static let notifiesNewRunners = "NOTIFIES_NEW_RUNNERS"
     static let runnerID = "RUNNER_ID"
     static let speedDecreasesUnderLoad = "SPEED_DECREASES_UNDER_LOAD"
     static let stockConfiguration = "STOCK_CONFIGURATION"
@@ -39,6 +41,7 @@ extension String {
     public static let finder = "com.apple.finder"
     public static let onboarding = "ONBOARDING"
     public static let openSourceLicense = "OPEN_SOURCE_LICENSE"
+    public static let runnerAnnouncement = "RUNNER_ANNOUNCEMENT"
     public static let showsMetricsBar = "SHOWS_METRICS_BAR"
     public static let showsMetricsBarOnTouchBar = "SHOWS_METRICS_BAR_ON_TOUCH_BAR"
 }

@@ -77,5 +77,6 @@ struct RunCatNeoApp: App {
         SettingsWindowScene()
         OpenSourceLicenseWindowScene()
         OnboardingWindowScene()
+        RunnerAnnouncementWindowScene()
     }
 }

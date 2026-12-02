@@ -21,13 +21,13 @@
 import SwiftUI
 
 extension GraphicsContext {
-    mutating func drawBlackImage(origin: CGPoint, size: CGSize, @ViewBuilder image: () -> Image) {
+    mutating func drawBlackImage(origin: CGPoint, size: CGSize, @ContentBuilder image: () -> Image) {
         var resolvedImage = resolve(image())
         resolvedImage.shading = .color(.black)
         draw(resolvedImage, in: CGRect(origin: origin, size: size))
     }
 
-    mutating func drawBlackText(origin: CGPoint, size: CGSize, @ViewBuilder text: () -> Text) {
+    mutating func drawBlackText(origin: CGPoint, size: CGSize, @ContentBuilder text: () -> Text) {
         var resolvedText = resolve(text())
         resolvedText.shading = .color(.black)
         draw(resolvedText, in: CGRect(origin: origin, size: size))
@@ -41,6 +41,17 @@ extension GraphicsContext {
             y: point.y + 0.5 * size.height
         )
         draw(image, at: point, anchor: .center)
+    }
+
+    mutating func drawIcon(nsImage: NSImage, point: CGPoint, size: CGSize) {
+        let length = min(size.width, size.height)
+        let origin = CGPoint(
+            x: point.x + 0.5 * (size.width - length),
+            y: point.y + 0.5 * (size.height - length)
+        )
+        drawBlackImage(origin: origin, size: CGSize(width: length, height: length)) {
+            Image(nsImage: nsImage)
+        }
     }
 
     mutating func drawCircularGauge(origin: CGPoint, size: CGSize, ratio: Double) {

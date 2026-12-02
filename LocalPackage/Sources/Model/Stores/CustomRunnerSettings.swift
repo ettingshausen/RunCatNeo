@@ -26,13 +26,16 @@ import Observation
 public final class CustomRunnerSettings: Composable {
     private let appDependencies: AppDependencies
     private let appStateClient: AppStateClient
+    private let urlClient: URLClient
     private let uuidClient: UUIDClient
     private let logService: LogService
     private let runnerService: RunnerService
+    private let archivedRunnerService: ArchivedRunnerService
 
     public var customRunnerBundleList: [RunnerBundle]
     public var customRunnerEditor: CustomRunnerEditor?
     public var showingGuidancePopover: Bool
+    public var showingFileImporter: Bool
     public var showingAlert: Bool
     public var error: RCNError?
     public let action: (Action) async -> Void
@@ -42,18 +45,22 @@ public final class CustomRunnerSettings: Composable {
         customRunnerBundleList: [RunnerBundle] = [],
         customRunnerEditor: CustomRunnerEditor? = nil,
         showingGuidancePopover: Bool = false,
+        showingFileImporter: Bool = false,
         showingAlert: Bool = false,
         error: RCNError? = nil,
         action: @escaping (Action) async -> Void = { _ in }
     ) {
         self.appDependencies = appDependencies
         self.appStateClient = appDependencies.appStateClient
+        self.urlClient = appDependencies.urlClient
         self.uuidClient = appDependencies.uuidClient
         self.logService = .init(appDependencies)
         self.runnerService = .init(appDependencies)
+        self.archivedRunnerService = .init(appDependencies)
         self.customRunnerBundleList = customRunnerBundleList
         self.customRunnerEditor = customRunnerEditor
         self.showingGuidancePopover = showingGuidancePopover
+        self.showingFileImporter = showingFileImporter
         self.showingAlert = showingAlert
         self.error = error
         self.action = action
@@ -70,15 +77,36 @@ public final class CustomRunnerSettings: Composable {
                 return
             }
             do {
-                guard currentRunner != runner else {
+                guard currentRunner.id != runner.id else {
                     throw RCNError.customRunner(.runnerInUse)
                 }
-                customRunnerBundleList.removeAll { $0.runner == runner }
+                customRunnerBundleList.removeAll { $0.id == runner.id }
                 try runnerService.delete(customRunner: runner)
             } catch let error as RCNError {
                 await send(.errorOccurred(error))
             } catch {
                 logService.critical(.deletingCustomRunnerFailed(error))
+            }
+
+        case let .editCustomRunnerButtonTapped(runner):
+            guard case let .custom(name) = runner.source else { return }
+            do {
+                let frameImages = try runnerService.loadFrameImages(of: runner)
+                customRunnerEditor = .init(
+                    appDependencies,
+                    id: uuidClient.create(),
+                    mode: .edit(runner),
+                    runnerName: name,
+                    isTemplate: runner.isTemplate,
+                    frameImages: frameImages,
+                    action: { [weak self] in
+                        await self?.send(.customRunnerEditor($0))
+                    }
+                )
+            } catch let error as RCNError {
+                await send(.errorOccurred(error))
+            } catch {
+                logService.critical(.unknown(error))
             }
 
         case let .customRunnerRowMoved(indexSet, offset):
@@ -98,14 +126,53 @@ public final class CustomRunnerSettings: Composable {
                 }
             )
 
+        case .importRunnerArchiveButtonTapped:
+            showingFileImporter = true
+
+        case let .fileImporterResponse(.success(url)):
+            guard urlClient.startAccessingSecurityScopedResource(url) else {
+                await send(.errorOccurred(.customRunner(.loadingFailed)))
+                return
+            }
+            defer {
+                urlClient.stopAccessingSecurityScopedResource(url)
+            }
+            do {
+                let archivedRunner = try archivedRunnerService.unarchive(
+                    from: url,
+                    languageCode: Bundle.main.preferredLocalizations.first
+                )
+                customRunnerEditor = .init(
+                    appDependencies,
+                    id: uuidClient.create(),
+                    runnerName: archivedRunner.runnerName,
+                    isTemplate: archivedRunner.isTemplate,
+                    frameImages: archivedRunner.frameImages,
+                    action: { [weak self] in
+                        await self?.send(.customRunnerEditor($0))
+                    }
+                )
+            } catch let error as RCNError {
+                await send(.errorOccurred(error))
+            } catch {
+                await send(.errorOccurred(.customRunner(.loadingFailed)))
+            }
+
+        case .fileImporterResponse(.failure):
+            await send(.errorOccurred(.customRunner(.loadingFailed)))
+
         case .guidanceButtonTapped:
             showingGuidancePopover = true
 
         case .customRunnerEditor(.cancelButtonTapped):
             customRunnerEditor = nil
 
-        case let .customRunnerEditor(.customRunnerAdded(runnerBundle)):
-            customRunnerBundleList.append(runnerBundle)
+        case let .customRunnerEditor(.customRunnerSaved(runnerBundle)):
+            if let index = customRunnerBundleList.firstIndex(where: { $0.id == runnerBundle.id }) {
+                customRunnerBundleList[index] = runnerBundle
+            } else {
+                customRunnerBundleList.append(runnerBundle)
+            }
             customRunnerEditor = nil
 
         case .customRunnerEditor:
@@ -120,8 +187,11 @@ public final class CustomRunnerSettings: Composable {
     public enum Action: Sendable {
         case viewAppeared
         case removeCustomRunnerButtonTapped(Runner)
+        case editCustomRunnerButtonTapped(Runner)
         case customRunnerRowMoved(IndexSet, Int)
         case addCustomRunnerButtonTapped
+        case importRunnerArchiveButtonTapped
+        case fileImporterResponse(Result<URL, any Error>)
         case guidanceButtonTapped
         case customRunnerEditor(CustomRunnerEditor.Action)
         case errorOccurred(RCNError)

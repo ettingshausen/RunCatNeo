@@ -20,6 +20,8 @@
 
 import DataSource
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 struct CustomMetricsService {
     private let appStateClient: AppStateClient
@@ -28,6 +30,7 @@ struct CustomMetricsService {
     private let fileWatcherClient: FileWatcherClient
     private let urlClient: URLClient
     private let uuidClient: UUIDClient
+    private let applicationSupportRepository: ApplicationSupportRepository
     private let userDefaultsRepository: UserDefaultsRepository
 
     private var snapshotDecoder: JSONDecoder = {
@@ -43,10 +46,11 @@ struct CustomMetricsService {
         self.fileWatcherClient = appDependencies.fileWatcherClient
         self.urlClient = appDependencies.urlClient
         self.uuidClient = appDependencies.uuidClient
+        self.applicationSupportRepository = .init(appDependencies.dataClient, appDependencies.fileManagerClient)
         self.userDefaultsRepository = .init(appDependencies.userDefaultsClient)
     }
 
-    func addSource(of url: URL) throws {
+    func makeSource(of url: URL) throws -> (source: CustomMetricsSource, snapshot: CustomMetricsSnapshot) {
         guard urlClient.startAccessingSecurityScopedResource(url) else {
             throw RCNError.customMetrics(.fileUnreadable)
         }
@@ -68,15 +72,88 @@ struct CustomMetricsService {
             bookmark: bookmark,
             createdAt: dateClient.now()
         )
+        return (source, snapshot)
+    }
+
+    func loadSymbolImageData(of url: URL) throws -> Data {
+        guard urlClient.startAccessingSecurityScopedResource(url) else {
+            throw RCNError.customMetrics(.fileUnreadable)
+        }
+        defer {
+            urlClient.stopAccessingSecurityScopedResource(url)
+        }
+        guard let data = try? dataClient.read(url) else {
+            throw RCNError.customMetrics(.fileUnreadable)
+        }
+        guard Self.isValidSymbolImage(data) else {
+            throw RCNError.customMetrics(.invalidSymbolImage)
+        }
+        return data
+    }
+
+    func add(source: CustomMetricsSource, symbolImageData: Data?) throws {
+        if let symbolImageData {
+            do {
+                try applicationSupportRepository.saveData(
+                    directory: SymbolImage.directory(of: source.id),
+                    fileName: SymbolImage.fileName,
+                    fileType: .png,
+                    data: symbolImageData
+                )
+            } catch {
+                throw RCNError.customMetrics(.savingFailed)
+            }
+        }
         var configuration = userDefaultsRepository.customMetricsConfiguration
         configuration.sources.append(source)
         userDefaultsRepository.customMetricsConfiguration = configuration
+    }
+
+    func savedSymbolImageData(of id: UUID) -> Data? {
+        applicationSupportRepository.loadData(
+            directory: SymbolImage.directory(of: id),
+            fileName: SymbolImage.fileName,
+            fileType: .png
+        )
+    }
+
+    func update(source: CustomMetricsSource, symbolImageData: Data?) throws {
+        var configuration = userDefaultsRepository.customMetricsConfiguration
+        guard let index = configuration.sources.firstIndex(where: { $0.id == source.id }) else {
+            throw RCNError.customMetrics(.savingFailed)
+        }
+        let directory = SymbolImage.directory(of: source.id)
+        if let symbolImageData {
+            do {
+                try applicationSupportRepository.saveData(
+                    directory: directory,
+                    fileName: SymbolImage.fileName,
+                    fileType: .png,
+                    data: symbolImageData
+                )
+            } catch {
+                throw RCNError.customMetrics(.savingFailed)
+            }
+        } else {
+            applicationSupportRepository.delete(directory: directory)
+        }
+        configuration.sources[index] = source
+        userDefaultsRepository.customMetricsConfiguration = configuration
+        appStateClient.withLock {
+            $0.customMetricsObservers.removeValue(forKey: source.id)?.cancel()
+        }
+        appStateClient.send(\.metrics, default: .init()) { metrics in
+            if let index = metrics.customMetricsBundles.firstIndex(where: { $0.id == source.id }) {
+                metrics.customMetricsBundles[index].symbolImageData = symbolImageData
+            }
+        }
     }
 
     func removeSource(of id: UUID) {
         var configuration = userDefaultsRepository.customMetricsConfiguration
         configuration.sources.removeAll { $0.id == id }
         userDefaultsRepository.customMetricsConfiguration = configuration
+        applicationSupportRepository.delete(directory: SymbolImage.directory(of: id))
         var metricsBarConfiguration = userDefaultsRepository.metricsBarConfiguration
         metricsBarConfiguration.visibleCustomMetricsSourceIDs.remove(id)
         userDefaultsRepository.metricsBarConfiguration = metricsBarConfiguration
@@ -91,7 +168,7 @@ struct CustomMetricsService {
     func perform(action: (_ securityScopedURL: URL) -> Void, for source: CustomMetricsSource) throws {
         let (isStale, url) = try urlClient.create(source.bookmark, .withSecurityScope)
         if isStale, let refreshed = try? urlClient.bookmarkData(url, .withSecurityScope) {
-            persistRefreshedBookmark(refreshed, for: source.id)
+            persistRefreshedBookmark(refreshed, replacing: source.bookmark, for: source.id)
         }
         guard urlClient.startAccessingSecurityScopedResource(url) else {
             throw RCNError.customMetrics(.fileUnreadable)
@@ -158,7 +235,7 @@ struct CustomMetricsService {
         }
     }
 
-    private func emitFailure(for source: CustomMetricsSource) {
+    private func emitFailure(for source: CustomMetricsSource, symbolImageData: Data?) {
         let sources = userDefaultsRepository.customMetricsConfiguration.sources
         appStateClient.send(\.metrics, default: .init()) { metrics in
             if let index = metrics.customMetricsBundles.firstIndex(where: { $0.id == source.id }) {
@@ -171,6 +248,7 @@ struct CustomMetricsService {
                         symbol: source.symbol,
                         lastUpdatedDate: source.createdAt
                     ),
+                    symbolImageData: symbolImageData,
                     isFailed: true
                 ))
             }
@@ -178,7 +256,7 @@ struct CustomMetricsService {
         }
     }
 
-    private func emitSuccess(snapshot: CustomMetricsSnapshot, for source: CustomMetricsSource) {
+    private func emitSuccess(snapshot: CustomMetricsSnapshot, for source: CustomMetricsSource, symbolImageData: Data?) {
         let sources = userDefaultsRepository.customMetricsConfiguration.sources
         appStateClient.send(\.metrics, default: .init()) { metrics in
             if let index = metrics.customMetricsBundles.firstIndex(where: { $0.id == source.id }) {
@@ -188,6 +266,7 @@ struct CustomMetricsService {
                 metrics.customMetricsBundles.append(CustomMetricsBundle(
                     id: source.id,
                     snapshot: snapshot,
+                    symbolImageData: symbolImageData,
                     isFailed: false
                 ))
             }
@@ -205,53 +284,67 @@ struct CustomMetricsService {
     }
 
     private func makeObserver(for source: CustomMetricsSource) -> Task<Void, Never> {
-        Task {
+        let symbolImageData = savedSymbolImageData(of: source.id)
+        return Task {
             var currentBookmark = source.bookmark
             while !Task.isCancelled {
                 do {
                     let (isStale, url) = try urlClient.create(currentBookmark, .withSecurityScope)
                     if isStale, let refreshed = try? urlClient.bookmarkData(url, .withSecurityScope) {
+                        persistRefreshedBookmark(refreshed, replacing: currentBookmark, for: source.id)
                         currentBookmark = refreshed
-                        persistRefreshedBookmark(refreshed, for: source.id)
                     }
                     guard urlClient.startAccessingSecurityScopedResource(url) else {
-                        emitFailure(for: source)
+                        emitFailure(for: source, symbolImageData: symbolImageData)
                         try await Task.sleep(for: .seconds(5))
                         continue
                     }
                     defer {
                         urlClient.stopAccessingSecurityScopedResource(url)
                     }
-                    loadSnapshot(from: url, for: source)
+                    loadSnapshot(from: url, for: source, symbolImageData: symbolImageData)
                     let watchStream = fileWatcherClient.watch(url)
                     for await _ in watchStream {
                         if Task.isCancelled { break }
-                        loadSnapshot(from: url, for: source)
+                        loadSnapshot(from: url, for: source, symbolImageData: symbolImageData)
                     }
                     try? await Task.sleep(for: .milliseconds(200))
                 } catch is CancellationError {
                     return
                 } catch {
-                    emitFailure(for: source)
+                    emitFailure(for: source, symbolImageData: symbolImageData)
                     try? await Task.sleep(for: .seconds(5))
                 }
             }
         }
     }
 
-    private func loadSnapshot(from url: URL, for source: CustomMetricsSource) {
+    private func loadSnapshot(from url: URL, for source: CustomMetricsSource, symbolImageData: Data?) {
         do {
             let data = try dataClient.read(url)
             let snapshot = try snapshotDecoder.decode(CustomMetricsSnapshot.self, from: data)
-            emitSuccess(snapshot: snapshot, for: source)
+            emitSuccess(snapshot: snapshot, for: source, symbolImageData: symbolImageData)
         } catch {
-            emitFailure(for: source)
+            emitFailure(for: source, symbolImageData: symbolImageData)
         }
     }
 
-    private func persistRefreshedBookmark(_ bookmark: Data, for sourceID: UUID) {
+    private static func isValidSymbolImage(_ data: Data) -> Bool {
+        guard let imageSource = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetType(imageSource) as String? == UTType.png.identifier,
+              let properties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any],
+              let pixelWidth = properties[kCGImagePropertyPixelWidth] as? Int,
+              let pixelHeight = properties[kCGImagePropertyPixelHeight] as? Int,
+              let hasAlpha = properties[kCGImagePropertyHasAlpha] as? Bool else {
+            return false
+        }
+        return pixelWidth == SymbolImage.pixelSize && pixelHeight == SymbolImage.pixelSize && hasAlpha
+    }
+
+    private func persistRefreshedBookmark(_ bookmark: Data, replacing staleBookmark: Data, for sourceID: UUID) {
         var configuration = userDefaultsRepository.customMetricsConfiguration
-        guard let index = configuration.sources.firstIndex(where: { $0.id == sourceID }) else {
+        guard let index = configuration.sources.firstIndex(where: { $0.id == sourceID }),
+              configuration.sources[index].bookmark == staleBookmark else {
             return
         }
         configuration.sources[index].bookmark = bookmark

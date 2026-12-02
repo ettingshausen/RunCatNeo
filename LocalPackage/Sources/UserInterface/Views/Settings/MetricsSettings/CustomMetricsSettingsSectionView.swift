@@ -26,28 +26,70 @@ struct CustomMetricsSettingsSectionView: View {
 
     var body: some View {
         Section {
-            List {
-                ForEach(store.customMetricsSources) { source in
-                    CustomMetricsSourceRowView(
-                        source: source,
-                        isErrorDetected: store.failedCustomMetricsSourceIDs.contains(source.id),
-                        removeButtonTapped: {
-                            await store.send(.removeCustomMetricsSourceButtonTapped(source.id))
-                        },
-                        sourceLinkTapped: {
-                            await store.send(.customMetricsSourceLinkTapped(source))
+            if !store.customMetricsSources.isEmpty {
+                List {
+                    ForEach(store.customMetricsSources) { source in
+                        CustomMetricsSourceRowView(
+                            source: source,
+                            isErrorDetected: store.failedCustomMetricsSourceIDs.contains(source.id),
+                            editButtonTapped: {
+                                await store.send(.editCustomMetricsSourceButtonTapped(source))
+                            },
+                            removeButtonTapped: {
+                                await store.send(.removeCustomMetricsSourceButtonTapped(source.id))
+                            },
+                            sourceLinkTapped: {
+                                await store.send(.customMetricsSourceLinkTapped(source))
+                            }
+                        )
+                    }
+                    .onMove { indexSet, offset in
+                        Task {
+                            await store.send(.customMetricsSourceRowMoved(indexSet, offset))
                         }
-                    )
+                    }
+                    .listRowInsets(.vertical, 8)
                 }
-                .onMove { indexSet, offset in
+            }
+            HStack {
+                Spacer()
+                Button {
                     Task {
-                        await store.send(.customMetricsSourceRowMoved(indexSet, offset))
+                        await store.send(.addCustomMetricsSourceButtonTapped)
+                    }
+                } label: {
+                    Label {
+                        Text("addCustomMetricsSource", bundle: .module)
+                    } icon: {
+                        Image(systemName: "plus")
                     }
                 }
-                .listRowInsets(.vertical, 8)
+                .sheet(item: $store.customMetricsSourceEditor) { store in
+                    CustomMetricsSourceEditorView(store: store)
+                }
+                Button {
+                    Task {
+                        await store.send(.guidanceButtonTapped)
+                    }
+                } label: {
+                    Label {
+                        Text("guidance", bundle: .module)
+                    } icon: {
+                        Image(systemName: "info.circle")
+                    }
+                    .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.borderless)
+                .popover(isPresented: $store.showingGuidancePopover, arrowEdge: .bottom) {
+                    GuidanceView(
+                        description: "customMetricsDescription",
+                        linkLabel: "viewJsonSchemaAndSamples",
+                        linkDestination: .customMetricsSchema
+                    )
+                }
             }
             .confirmationDialog(
-                Text("removeCustomMetrics", bundle: .module),
+                Text("removeCustomMetricsSource", bundle: .module),
                 isPresented: $store.showingConfirmationDialog,
                 presenting: store.pendingRemovalSourceID,
                 actions: { sourceID in
@@ -76,52 +118,6 @@ struct CustomMetricsSettingsSectionView: View {
                 actions: { _ in },
                 message: { _ in }
             )
-            HStack {
-                Spacer()
-                Button {
-                    Task {
-                        await store.send(.addCustomMetricsSourceButtonTapped)
-                    }
-                } label: {
-                    Label {
-                        Text("addCustomMetricsSource", bundle: .module)
-                    } icon: {
-                        Image(systemName: "plus")
-                    }
-                }
-                .fileImporter(
-                    isPresented: $store.showingFileImporter,
-                    allowedContentTypes: [.json],
-                    allowsMultipleSelection: false,
-                    onCompletion: { result in
-                        Task {
-                            await store.send(.fileImporterResponse(result))
-                        }
-                    }
-                )
-                .fileDialogMessage(Text("chooseJsonFile", bundle: .module))
-                .fileDialogConfirmationLabel(Text("add", bundle: .module))
-                Button {
-                    Task {
-                        await store.send(.guidanceButtonTapped)
-                    }
-                } label: {
-                    Label {
-                        Text("guidance", bundle: .module)
-                    } icon: {
-                        Image(systemName: "info.circle")
-                    }
-                    .labelStyle(.iconOnly)
-                }
-                .buttonStyle(.borderless)
-                .popover(isPresented: $store.showingGuidancePopover, arrowEdge: .bottom) {
-                    GuidanceView(
-                        description: "customMetricsDescription",
-                        linkLabel: "viewJsonSchemaAndSamples",
-                        linkDestination: .customMetricsSchema
-                    )
-                }
-            }
         } header: {
             Text("customMetrics", bundle: .module)
         }

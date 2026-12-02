@@ -23,11 +23,13 @@ import SwiftUI
 
 struct CustomMetricsCardView: View {
     var snapshot: CustomMetricsSnapshot
+    var symbolNSImage: NSImage?
     var isFailed: Bool
     var displayedDate: Date
 
     init(customMetricsBundle: CustomMetricsBundle, displayedDate: Date) {
         self.snapshot = customMetricsBundle.snapshot
+        self.symbolNSImage = customMetricsBundle.symbolNSImage
         self.isFailed = customMetricsBundle.isFailed
         self.displayedDate = displayedDate
     }
@@ -41,9 +43,18 @@ struct CustomMetricsCardView: View {
         }
     }
 
+    private var symbolImage: Image {
+        if let symbolNSImage {
+            Image(nsImage: symbolNSImage)
+        } else {
+            Image(systemName: snapshot.displaySymbol)
+        }
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
-            Image(systemName: snapshot.displaySymbol)
+            symbolImage
+                .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 24, height: 24)
@@ -51,15 +62,25 @@ struct CustomMetricsCardView: View {
                 Text(verbatim: snapshot.title)
                 Group {
                     ForEach(snapshot.metrics.enumerated(), id: \.offset) { _, metric in
-                        Text(verbatim: "\(metric.title): \(metric.formattedValue)")
+                        Text(metric.attributedString)
                             .font(.caption)
-                        if let normalizedValue = metric.normalizedValue {
-                            BarGraphView(value: max(0, min(1, normalizedValue)) * 100)
+                            .help(metric.urlString)
+                        if let barGraphValue = metric.barGraphValue {
+                            BarGraphView(value: barGraphValue)
+                        }
+                        if let lineGraphValues = metric.lineGraphValues {
+                            LineGraphView(values: lineGraphValues)
                         }
                     }
-                    Text("lastUpdated:\(lastUpdatedDetail)", bundle: .module)
-                        .font(.caption)
-                        .foregroundStyle(isFailed ? Color.red : Color.secondary)
+                    if isFailed {
+                        WarningCaptionLabel {
+                            Text("lastUpdated:\(lastUpdatedDetail)", bundle: .module)
+                        }
+                    } else {
+                        Text("lastUpdated:\(lastUpdatedDetail)", bundle: .module)
+                            .font(.caption)
+                            .foregroundStyle(Color.secondary)
+                    }
                 }
                 .padding(.leading, 12)
             }

@@ -26,33 +26,41 @@ struct CustomRunnerSettingsSectionView: View {
 
     var body: some View {
         Section {
-            List {
-                ForEach(store.customRunnerBundleList) { runnerBundle in
-                    CustomRunnerRowView(
-                        runnerBundle: runnerBundle,
-                        removeButtonTapped: {
-                            await store.send(.removeCustomRunnerButtonTapped(runnerBundle.runner))
-                        }
-                    )
-                }
-                .onMove { indexSet, offset in
-                    Task {
-                        await store.send(.customRunnerRowMoved(indexSet, offset))
+            if !store.customRunnerBundleList.isEmpty {
+                List {
+                    ForEach(store.customRunnerBundleList) { runnerBundle in
+                        CustomRunnerRowView(
+                            runnerBundle: runnerBundle,
+                            editButtonTapped: {
+                                await store.send(.editCustomRunnerButtonTapped(runnerBundle.runner))
+                            },
+                            removeButtonTapped: {
+                                await store.send(.removeCustomRunnerButtonTapped(runnerBundle.runner))
+                            }
+                        )
                     }
+                    .onMove { indexSet, offset in
+                        Task {
+                            await store.send(.customRunnerRowMoved(indexSet, offset))
+                        }
+                    }
+                    .listRowInsets(.vertical, 8)
                 }
-                .listRowInsets(.vertical, 8)
             }
-            .alert(
-                isPresented: $store.showingAlert,
-                error: store.error,
-                actions: { _ in },
-                message: { _ in }
-            )
             HStack {
                 Spacer()
-                Button {
-                    Task {
-                        await store.send(.addCustomRunnerButtonTapped)
+                Menu {
+                    Button {
+                        Task {
+                            await store.send(.importRunnerArchiveButtonTapped)
+                        }
+                    } label: {
+                        Label {
+                            Text("importRunnerArchive", bundle: .module)
+                        } icon: {
+                            Image(systemName: "square.and.arrow.down")
+                        }
+                        .labelStyle(.titleAndIcon)
                     }
                 } label: {
                     Label {
@@ -60,10 +68,24 @@ struct CustomRunnerSettingsSectionView: View {
                     } icon: {
                         Image(systemName: "plus")
                     }
+                } primaryAction: {
+                    Task {
+                        await store.send(.addCustomRunnerButtonTapped)
+                    }
                 }
+                .fixedSize()
                 .sheet(item: $store.customRunnerEditor) { store in
                     CustomRunnerEditorView(store: store)
                 }
+                .fileImporter(
+                    isPresented: $store.showingFileImporter,
+                    allowedContentTypes: [.zip],
+                    onCompletion: { result in
+                        Task {
+                            await store.send(.fileImporterResponse(result))
+                        }
+                    }
+                )
                 Button {
                     Task {
                         await store.send(.guidanceButtonTapped)
@@ -85,6 +107,12 @@ struct CustomRunnerSettingsSectionView: View {
                     )
                 }
             }
+            .alert(
+                isPresented: $store.showingAlert,
+                error: store.error,
+                actions: { _ in },
+                message: { _ in }
+            )
         } header: {
             Text("customRunners", bundle: .module)
         }

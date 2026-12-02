@@ -28,13 +28,4 @@ extension View {
         false
 #endif
     }
-
-    @ViewBuilder
-    func labelStyle(isReady: Bool) -> some View {
-        if isReady {
-            labelStyle(.iconOnly)
-        } else {
-            labelStyle(.titleAndIcon)
-        }
-    }
 }

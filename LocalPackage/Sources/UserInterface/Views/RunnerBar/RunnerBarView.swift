@@ -31,6 +31,7 @@ import SwiftUI
 // erases it again via sourceOutCompositing, so the two never overlap. That filter does not work on
 // Intel Macs, where `backgroundLayer` is therefore not installed and the gap stays empty.
 struct RunnerBarView: View {
+    @Environment(\.openWindow) private var openWindow
     @StateObject var store: RunnerBar
 
     private var iconImage: NSImage {
@@ -44,6 +45,7 @@ struct RunnerBarView: View {
             return true
         }
         nsImage.isTemplate = store.isTemplate
+        nsImage.accessibilityDescription = store.appName
         return nsImage
     }
 
@@ -53,7 +55,7 @@ struct RunnerBarView: View {
         } icon: {
             Image(nsImage: iconImage)
         }
-        .labelStyle(isReady: store.isReady)
+        .labelStyle(.titleVisibility(showsTitle: !store.isReady))
         .task {
             guard !store.isReady,
                   let statusBarButton = NSApp.statusBarButton(withTitle: "\0"),
@@ -77,7 +79,8 @@ struct RunnerBarView: View {
                     setSize: { backgroundLayer.setSize($0) },
                     setFrames: { runnerLayer.setFrames($0, $1) },
                     setColor: { runnerLayer.setColor($0, $1) },
-                    setSpeed: { runnerLayer.setSpeed($0) }
+                    setSpeed: { runnerLayer.setSpeed($0) },
+                    openWindow: .init { openWindow(id: $0) }
                 )
             ))
         }

@@ -37,7 +37,30 @@ struct CustomMetricsServiceTests {
     }
 
     @Test
-    func addSource_appends_source_built_from_snapshot_and_clients() throws {
+    func makeSource_returns_source_and_snapshot_built_from_file_and_clients() throws {
+        let sut = CustomMetricsService(.testDependencies(
+            dataClient: testDependency(of: DataClient.self) {
+                $0.read = { _ in Data(snapshotJSON.utf8) }
+            },
+            urlClient: testDependency(of: URLClient.self) {
+                $0.bookmarkData = { _, _ in Data("bookmark".utf8) }
+                $0.startAccessingSecurityScopedResource = { _ in true }
+            }
+        ))
+        let (source, snapshot) = try sut.makeSource(of: URL(filePath: "/tmp/card.json"))
+        #expect(source == CustomMetricsSource(
+            id: UUID(0),
+            displayName: "Card",
+            symbol: "staroflife",
+            fileURL: URL(filePath: "/tmp/card.json"),
+            bookmark: Data("bookmark".utf8),
+            createdAt: .distantPast
+        ))
+        #expect(snapshot == (try self.snapshot))
+    }
+
+    @Test
+    func makeSource_does_not_persist_source() throws {
         let storage = UserDefaultsClient.storage()
         let sut = CustomMetricsService(.testDependencies(
             dataClient: testDependency(of: DataClient.self) {
@@ -49,29 +72,20 @@ struct CustomMetricsServiceTests {
             },
             userDefaultsClient: storage.client
         ))
-        try sut.addSource(of: URL(filePath: "/tmp/card.json"))
-        #expect(storage.currentConfiguration() == CustomMetricsConfiguration(sources: [
-            CustomMetricsSource(
-                id: UUID(0),
-                displayName: "Card",
-                symbol: "staroflife",
-                fileURL: URL(filePath: "/tmp/card.json"),
-                bookmark: Data("bookmark".utf8),
-                createdAt: .distantPast
-            ),
-        ]))
+        _ = try sut.makeSource(of: URL(filePath: "/tmp/card.json"))
+        #expect(storage.currentConfiguration() == nil)
     }
 
     @Test
-    func addSource_throws_when_security_scoped_access_is_denied() {
+    func makeSource_throws_when_security_scoped_access_is_denied() {
         let sut = CustomMetricsService(.testDependencies())
         #expect(throws: RCNError.customMetrics(.fileUnreadable)) {
-            try sut.addSource(of: URL(filePath: "/tmp/card.json"))
+            try sut.makeSource(of: URL(filePath: "/tmp/card.json"))
         }
     }
 
     @Test
-    func addSource_throws_fileUnreadable_when_read_fails() {
+    func makeSource_throws_fileUnreadable_when_read_fails() {
         let sut = CustomMetricsService(.testDependencies(
             dataClient: testDependency(of: DataClient.self) {
                 $0.read = { _ in throw URLError(.unknown) }
@@ -81,12 +95,12 @@ struct CustomMetricsServiceTests {
             }
         ))
         #expect(throws: RCNError.customMetrics(.fileUnreadable)) {
-            try sut.addSource(of: URL(filePath: "/tmp/card.json"))
+            try sut.makeSource(of: URL(filePath: "/tmp/card.json"))
         }
     }
 
     @Test
-    func addSource_throws_invalidFormat_when_snapshot_decode_fails() {
+    func makeSource_throws_invalidFormat_when_snapshot_decode_fails() {
         let sut = CustomMetricsService(.testDependencies(
             dataClient: testDependency(of: DataClient.self) {
                 $0.read = { _ in Data("not json".utf8) }
@@ -96,8 +110,115 @@ struct CustomMetricsServiceTests {
             }
         ))
         #expect(throws: RCNError.customMetrics(.invalidFormat)) {
-            try sut.addSource(of: URL(filePath: "/tmp/card.json"))
+            try sut.makeSource(of: URL(filePath: "/tmp/card.json"))
         }
+    }
+
+    @Test
+    func loadSymbolImageData_returns_data_of_48px_png_with_alpha() throws {
+        let imageData = Data.image(width: 48, height: 48)
+        let sut = CustomMetricsService(.testDependencies(
+            dataClient: testDependency(of: DataClient.self) {
+                $0.read = { _ in imageData }
+            },
+            urlClient: testDependency(of: URLClient.self) {
+                $0.startAccessingSecurityScopedResource = { _ in true }
+            }
+        ))
+        #expect(try sut.loadSymbolImageData(of: URL(filePath: "/tmp/symbol.png")) == imageData)
+    }
+
+    @Test(arguments: [
+        Data.image(width: 32, height: 32),
+        Data.image(width: 48, height: 36),
+        Data.image(width: 96, height: 96),
+        Data.image(width: 48, height: 48, hasAlpha: false),
+        Data.image(width: 48, height: 48, type: .gif),
+        Data("not image".utf8),
+    ])
+    func loadSymbolImageData_throws_invalidSymbolImage_when_image_does_not_meet_requirements(imageData: Data) {
+        let sut = CustomMetricsService(.testDependencies(
+            dataClient: testDependency(of: DataClient.self) {
+                $0.read = { _ in imageData }
+            },
+            urlClient: testDependency(of: URLClient.self) {
+                $0.startAccessingSecurityScopedResource = { _ in true }
+            }
+        ))
+        #expect(throws: RCNError.customMetrics(.invalidSymbolImage)) {
+            try sut.loadSymbolImageData(of: URL(filePath: "/tmp/symbol.png"))
+        }
+    }
+
+    @Test
+    func loadSymbolImageData_throws_when_security_scoped_access_is_denied() {
+        let sut = CustomMetricsService(.testDependencies())
+        #expect(throws: RCNError.customMetrics(.fileUnreadable)) {
+            try sut.loadSymbolImageData(of: URL(filePath: "/tmp/symbol.png"))
+        }
+    }
+
+    @Test
+    func loadSymbolImageData_throws_fileUnreadable_when_read_fails() {
+        let sut = CustomMetricsService(.testDependencies(
+            dataClient: testDependency(of: DataClient.self) {
+                $0.read = { _ in throw URLError(.unknown) }
+            },
+            urlClient: testDependency(of: URLClient.self) {
+                $0.startAccessingSecurityScopedResource = { _ in true }
+            }
+        ))
+        #expect(throws: RCNError.customMetrics(.fileUnreadable)) {
+            try sut.loadSymbolImageData(of: URL(filePath: "/tmp/symbol.png"))
+        }
+    }
+
+    @Test
+    func add_appends_source_without_saving_image_when_symbol_image_is_absent() throws {
+        let writtenURLs = AllocatedUnfairLock<[URL]>(initialState: [])
+        let storage = UserDefaultsClient.storage()
+        let sut = CustomMetricsService(.testDependencies(
+            dataClient: testDependency(of: DataClient.self) {
+                $0.write = { _, url in writtenURLs.withLock { $0.append(url) } }
+            },
+            userDefaultsClient: storage.client
+        ))
+        try sut.add(source: makeSource(), symbolImageData: nil)
+        #expect(storage.currentConfiguration() == CustomMetricsConfiguration(sources: [makeSource()]))
+        #expect(writtenURLs.withLock(\.self).isEmpty)
+    }
+
+    @Test
+    func add_saves_symbol_image_in_source_directory_and_appends_source() throws {
+        let writtenFiles = AllocatedUnfairLock<[String: Data]>(initialState: [:])
+        let imageData = Data.image(width: 48, height: 48)
+        let storage = UserDefaultsClient.storage()
+        let sut = CustomMetricsService(.testDependencies(
+            dataClient: testDependency(of: DataClient.self) {
+                $0.write = { data, url in writtenFiles.withLock { $0[url.path(percentEncoded: false)] = data } }
+            },
+            userDefaultsClient: storage.client
+        ))
+        try sut.add(source: makeSource(id: UUID(1)), symbolImageData: imageData)
+        #expect(writtenFiles.withLock(\.self) == [
+            "/Users/user/Library/Application Support/RunCatNeo/CustomMetrics/\(UUID(1).uuidString)/symbol.png": imageData,
+        ])
+        #expect(storage.currentConfiguration() == CustomMetricsConfiguration(sources: [makeSource(id: UUID(1))]))
+    }
+
+    @Test
+    func add_throws_savingFailed_and_does_not_append_source_when_saving_image_fails() {
+        let storage = UserDefaultsClient.storage()
+        let sut = CustomMetricsService(.testDependencies(
+            dataClient: testDependency(of: DataClient.self) {
+                $0.write = { _, _ in throw URLError(.unknown) }
+            },
+            userDefaultsClient: storage.client
+        ))
+        #expect(throws: RCNError.customMetrics(.savingFailed)) {
+            try sut.add(source: makeSource(), symbolImageData: Data.image(width: 48, height: 48))
+        }
+        #expect(storage.currentConfiguration() == nil)
     }
 
     @Test
@@ -107,6 +228,24 @@ struct CustomMetricsServiceTests {
         let sut = CustomMetricsService(.testDependencies(userDefaultsClient: storage.client))
         sut.removeSource(of: UUID(1))
         #expect(storage.currentConfiguration() == CustomMetricsConfiguration(sources: [remaining]))
+    }
+
+    @Test
+    func removeSource_deletes_source_directory() {
+        let removedURLs = AllocatedUnfairLock<[URL]>(initialState: [])
+        let storage = UserDefaultsClient.storage(initialSources: [makeSource(id: UUID(1))])
+        let sut = CustomMetricsService(.testDependencies(
+            fileManagerClient: testDependency(of: FileManagerClient.self) {
+                $0.urls = { _, _ in [URL(filePath: "/Users/user/Library/Application Support/")] }
+                $0.fileExists = { _ in true }
+                $0.removeItem = { url in removedURLs.withLock { $0.append(url) } }
+            },
+            userDefaultsClient: storage.client
+        ))
+        sut.removeSource(of: UUID(1))
+        #expect(removedURLs.withLock(\.self).map { $0.path(percentEncoded: false) } == [
+            "/Users/user/Library/Application Support/RunCatNeo/CustomMetrics/\(UUID(1).uuidString)",
+        ])
     }
 
     @Test
@@ -166,6 +305,23 @@ struct CustomMetricsServiceTests {
         ))
         try sut.perform(action: { _ in }, for: source)
         #expect(storage.currentConfiguration()?.sources.first?.bookmark == Data("refreshed".utf8))
+    }
+
+    @Test
+    func perform_does_not_overwrite_bookmark_replaced_by_edit() throws {
+        var replacedSource = makeSource()
+        replacedSource.bookmark = Data("replaced".utf8)
+        let storage = UserDefaultsClient.storage(initialSources: [replacedSource])
+        let sut = CustomMetricsService(.testDependencies(
+            urlClient: testDependency(of: URLClient.self) {
+                $0.create = { _, _ in (true, URL(filePath: "/tmp/resolved.json")) }
+                $0.bookmarkData = { _, _ in Data("refreshed".utf8) }
+                $0.startAccessingSecurityScopedResource = { _ in true }
+            },
+            userDefaultsClient: storage.client
+        ))
+        try sut.perform(action: { _ in }, for: makeSource())
+        #expect(storage.currentConfiguration()?.sources.first?.bookmark == Data("replaced".utf8))
     }
 
     @Test
@@ -241,6 +397,39 @@ struct CustomMetricsServiceTests {
         #expect(Set(appState.withLock(\.customMetricsObservers).keys) == [UUID(1)])
         #expect(appState.withLock(\.metrics.latestValue)?.customMetricsBundles == [
             CustomMetricsBundle(id: UUID(1), snapshot: try snapshot),
+        ])
+        sut.stopMonitoring()
+    }
+
+    @Test
+    func startMonitoring_attaches_saved_symbol_image_to_bundle() async throws {
+        let appState = AllocatedUnfairLock<AppState>(initialState: .init())
+        let imageData = Data.image(width: 48, height: 48)
+        let source = makeSource()
+        let storage = UserDefaultsClient.storage(initialSources: [source])
+        let sut = CustomMetricsService(.testDependencies(
+            appStateClient: .testDependency(appState),
+            dataClient: testDependency(of: DataClient.self) {
+                $0.read = { url in
+                    url.path(percentEncoded: false) == "/Users/user/Library/Application Support/RunCatNeo/CustomMetrics/\(UUID(1).uuidString)/symbol.png"
+                        ? imageData
+                        : Data(snapshotJSON.utf8)
+                }
+            },
+            fileManagerClient: testDependency(of: FileManagerClient.self) {
+                $0.urls = { _, _ in [URL(filePath: "/Users/user/Library/Application Support/")] }
+                $0.fileExists = { _ in true }
+            },
+            urlClient: testDependency(of: URLClient.self) {
+                $0.create = { _, _ in (false, URL(filePath: "/tmp/card.json")) }
+                $0.startAccessingSecurityScopedResource = { _ in true }
+            },
+            userDefaultsClient: storage.client
+        ))
+        sut.startMonitoring()
+        await waitUntil { appState.withLock(\.metrics.latestValue)?.customMetricsBundles.isEmpty == false }
+        #expect(appState.withLock(\.metrics.latestValue)?.customMetricsBundles == [
+            CustomMetricsBundle(id: UUID(1), snapshot: try snapshot, symbolImageData: imageData),
         ])
         sut.stopMonitoring()
     }
@@ -434,4 +623,138 @@ struct CustomMetricsServiceTests {
         sut.stopMonitoring()
     }
 
+    @Test
+    func savedSymbolImageData_returns_image_in_source_directory() {
+        let imageData = Data.image(width: 48, height: 48)
+        let sut = CustomMetricsService(.testDependencies(
+            dataClient: testDependency(of: DataClient.self) {
+                $0.read = { url in
+                    url.path(percentEncoded: false) == "/Users/user/Library/Application Support/RunCatNeo/CustomMetrics/\(UUID(1).uuidString)/symbol.png"
+                        ? imageData
+                        : Data()
+                }
+            },
+            fileManagerClient: testDependency(of: FileManagerClient.self) {
+                $0.urls = { _, _ in [URL(filePath: "/Users/user/Library/Application Support/")] }
+                $0.fileExists = { _ in true }
+            }
+        ))
+        #expect(sut.savedSymbolImageData(of: UUID(1)) == imageData)
+    }
+
+    @Test
+    func update_replaces_source_in_place_and_saves_symbol_image() throws {
+        let writtenFiles = AllocatedUnfairLock<[String: Data]>(initialState: [:])
+        let imageData = Data.image(width: 48, height: 48)
+        let other = makeSource(id: UUID(2))
+        let storage = UserDefaultsClient.storage(initialSources: [makeSource(id: UUID(1)), other])
+        let sut = CustomMetricsService(.testDependencies(
+            dataClient: testDependency(of: DataClient.self) {
+                $0.write = { data, url in writtenFiles.withLock { $0[url.path(percentEncoded: false)] = data } }
+            },
+            userDefaultsClient: storage.client
+        ))
+        var updated = makeSource(id: UUID(1))
+        updated.displayName = "Updated"
+        try sut.update(source: updated, symbolImageData: imageData)
+        #expect(storage.currentConfiguration() == CustomMetricsConfiguration(sources: [updated, other]))
+        #expect(writtenFiles.withLock(\.self) == [
+            "/Users/user/Library/Application Support/RunCatNeo/CustomMetrics/\(UUID(1).uuidString)/symbol.png": imageData,
+        ])
+    }
+
+    @Test
+    func update_deletes_source_directory_when_symbol_image_is_absent() throws {
+        let removedURLs = AllocatedUnfairLock<[URL]>(initialState: [])
+        let storage = UserDefaultsClient.storage(initialSources: [makeSource(id: UUID(1))])
+        let sut = CustomMetricsService(.testDependencies(
+            fileManagerClient: testDependency(of: FileManagerClient.self) {
+                $0.urls = { _, _ in [URL(filePath: "/Users/user/Library/Application Support/")] }
+                $0.fileExists = { _ in true }
+                $0.removeItem = { url in removedURLs.withLock { $0.append(url) } }
+            },
+            userDefaultsClient: storage.client
+        ))
+        try sut.update(source: makeSource(id: UUID(1)), symbolImageData: nil)
+        #expect(removedURLs.withLock(\.self).map { $0.path(percentEncoded: false) } == [
+            "/Users/user/Library/Application Support/RunCatNeo/CustomMetrics/\(UUID(1).uuidString)",
+        ])
+    }
+
+    @Test
+    func update_throws_savingFailed_when_source_does_not_exist() {
+        let storage = UserDefaultsClient.storage(initialSources: [makeSource(id: UUID(2))])
+        let sut = CustomMetricsService(.testDependencies(userDefaultsClient: storage.client))
+        #expect(throws: RCNError.customMetrics(.savingFailed)) {
+            try sut.update(source: makeSource(id: UUID(1)), symbolImageData: nil)
+        }
+        #expect(storage.currentConfiguration() == CustomMetricsConfiguration(sources: [makeSource(id: UUID(2))]))
+    }
+
+    @Test
+    func update_throws_savingFailed_and_keeps_source_when_saving_image_fails() {
+        let storage = UserDefaultsClient.storage(initialSources: [makeSource(id: UUID(1))])
+        let sut = CustomMetricsService(.testDependencies(
+            dataClient: testDependency(of: DataClient.self) {
+                $0.write = { _, _ in throw URLError(.unknown) }
+            },
+            userDefaultsClient: storage.client
+        ))
+        var updated = makeSource(id: UUID(1))
+        updated.displayName = "Updated"
+        #expect(throws: RCNError.customMetrics(.savingFailed)) {
+            try sut.update(source: updated, symbolImageData: Data.image(width: 48, height: 48))
+        }
+        #expect(storage.currentConfiguration() == CustomMetricsConfiguration(sources: [makeSource(id: UUID(1))]))
+    }
+
+    @Test
+    func update_while_monitoring_reloads_new_file_and_applies_symbol_image() async throws {
+        let appState = AllocatedUnfairLock<AppState>(initialState: .init())
+        let writtenFiles = AllocatedUnfairLock<[String: Data]>(initialState: [:])
+        let updatedSnapshotJSON = snapshotJSON.replacingOccurrences(of: #""Card""#, with: #""Updated""#)
+        let imageData = Data.image(width: 48, height: 48)
+        let storage = UserDefaultsClient.storage(initialSources: [makeSource()])
+        let sut = CustomMetricsService(.testDependencies(
+            appStateClient: .testDependency(appState),
+            dataClient: testDependency(of: DataClient.self) {
+                $0.read = { url in
+                    let path = url.path(percentEncoded: false)
+                    if let data = writtenFiles.withLock({ $0[path] }) {
+                        return data
+                    }
+                    return Data((path == "/tmp/updated.json" ? updatedSnapshotJSON : snapshotJSON).utf8)
+                }
+                $0.write = { data, url in
+                    writtenFiles.withLock { $0[url.path(percentEncoded: false)] = data }
+                }
+            },
+            fileManagerClient: testDependency(of: FileManagerClient.self) {
+                $0.urls = { _, _ in [URL(filePath: "/Users/user/Library/Application Support/")] }
+                $0.fileExists = { path in
+                    !path.hasSuffix(".png") || writtenFiles.withLock { $0[path] != nil }
+                }
+            },
+            urlClient: testDependency(of: URLClient.self) {
+                $0.create = { bookmark, _ in
+                    (false, URL(filePath: bookmark == Data("updated".utf8) ? "/tmp/updated.json" : "/tmp/card.json"))
+                }
+                $0.startAccessingSecurityScopedResource = { _ in true }
+            },
+            userDefaultsClient: storage.client
+        ))
+        sut.startMonitoring()
+        await waitUntil { appState.withLock(\.metrics.latestValue)?.customMetricsBundles.first?.snapshot.title == "Card" }
+        var updatedSource = makeSource()
+        updatedSource.fileURL = URL(filePath: "/tmp/updated.json")
+        updatedSource.bookmark = Data("updated".utf8)
+        try sut.update(source: updatedSource, symbolImageData: imageData)
+        sut.emitConfigurationChange()
+        var updatedSnapshot = try snapshot
+        updatedSnapshot.title = "Updated"
+        let expectedBundle = CustomMetricsBundle(id: UUID(1), snapshot: updatedSnapshot, symbolImageData: imageData)
+        await waitUntil { appState.withLock(\.metrics.latestValue)?.customMetricsBundles == [expectedBundle] }
+        #expect(appState.withLock(\.metrics.latestValue)?.customMetricsBundles == [expectedBundle])
+        sut.stopMonitoring()
+    }
 }

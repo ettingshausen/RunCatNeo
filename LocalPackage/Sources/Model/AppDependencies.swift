@@ -41,6 +41,7 @@ public struct AppDependencies: Sendable {
     public var systemInfoObserverClient = SystemInfoObserverClient.liveValue
     public var touchBarClient = TouchBarClient.liveValue
     public var urlClient = URLClient.liveValue
+    public var urlSessionClient = URLSessionClient.liveValue
     public var userDefaultsClient = UserDefaultsClient.liveValue
     public var uuidClient = UUIDClient.liveValue
 
@@ -72,6 +73,7 @@ extension AppDependencies {
         systemInfoObserverClient: SystemInfoObserverClient = .testValue,
         touchBarClient: TouchBarClient = .testValue,
         urlClient: URLClient = .testValue,
+        urlSessionClient: URLSessionClient = .testValue,
         userDefaultsClient: UserDefaultsClient = .testValue,
         uuidClient: UUIDClient = .testValue
     ) -> AppDependencies {
@@ -95,6 +97,7 @@ extension AppDependencies {
             systemInfoObserverClient: systemInfoObserverClient,
             touchBarClient: touchBarClient,
             urlClient: urlClient,
+            urlSessionClient: urlSessionClient,
             userDefaultsClient: userDefaultsClient,
             uuidClient: uuidClient
         )

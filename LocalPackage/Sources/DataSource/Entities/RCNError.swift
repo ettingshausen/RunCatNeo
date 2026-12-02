@@ -28,6 +28,7 @@ public enum RCNError: Error, Equatable {
         case nameAlreadyExists
         case invalidFrameImage
         case frameLimitExceeded
+        case invalidRunnerArchive
         case savingFailed
         case loadingFailed
     }
@@ -35,6 +36,8 @@ public enum RCNError: Error, Equatable {
     public enum CustomMetrics: Error {
         case fileUnreadable
         case invalidFormat
+        case invalidSymbolImage
+        case savingFailed
     }
 
     public enum Stock: Error {
