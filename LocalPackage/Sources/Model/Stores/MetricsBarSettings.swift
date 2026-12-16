@@ -41,7 +41,7 @@ public final class MetricsBarSettings: Composable {
     public init(
         _ appDependencies: AppDependencies,
         metricsBarConfiguration: MetricsBarConfiguration? = nil,
-        customMetricsSources: [CustomMetricsSource]? = nil,
+        customMetricsSources: [CustomMetricsSource] = [],
         action: @escaping (Action) async -> Void =  { _ in }
     ) {
         self.appStateClient = appDependencies.appStateClient
@@ -51,7 +51,7 @@ public final class MetricsBarSettings: Composable {
         self.keyboardBatteryService = .init(appDependencies)
         self.aiTokenUsageService = .init(appDependencies)
         self.metricsBarConfiguration = metricsBarConfiguration ?? userDefaultsRepository.metricsBarConfiguration
-        self.customMetricsSources = customMetricsSources ?? userDefaultsRepository.customMetricsConfiguration.sources
+        self.customMetricsSources = customMetricsSources
         self.action = action
     }
 
@@ -59,15 +59,14 @@ public final class MetricsBarSettings: Composable {
         switch action {
         case let .viewAppeared(screenName):
             logService.notice(.screenView(name: screenName))
-            metricsBarConfiguration = userDefaultsRepository.metricsBarConfiguration
-            customMetricsSources = userDefaultsRepository.customMetricsConfiguration.sources
+            updateCustomMetricsConfiguration(sources: appStateClient.withLock(\.customMetricsSources.latestValue) ?? [])
             task?.cancel()
             task = Task.immediate { [weak self, appStateClient] in
                 await withTaskGroup { group in
                     group.addImmediateTask {
-                        let stream = appStateClient.withLock(\.customMetricsConfigurationChanges.stream)
-                        for await _ in stream {
-                            self?.updateCustomMetricsConfiguration()
+                        let stream = appStateClient.withLock(\.customMetricsSources.stream)
+                        for await sources in stream {
+                            self?.updateCustomMetricsConfiguration(sources: sources)
                         }
                     }
                     // The settings screen writes the same visibility flags, so
@@ -104,8 +103,11 @@ public final class MetricsBarSettings: Composable {
             }
             switchSystemMetrics(type: .storage, isOn: style != nil)
 
-        case let .showBatteryToggleSwitched(isOn):
-            switchSystemMetrics(type: .battery, isOn: isOn)
+        case let .batteryStylePickerSelected(style):
+            if let style {
+                metricsBarConfiguration.batteryStyle = style
+            }
+            switchSystemMetrics(type: .battery, isOn: style != nil)
 
         case let .showNetworkToggleSwitched(isOn):
             switchSystemMetrics(type: .network, isOn: isOn)
@@ -194,8 +196,8 @@ public final class MetricsBarSettings: Composable {
         systemMetricsService.emitConfigurationChange()
     }
 
-    private func updateCustomMetricsConfiguration() {
-        customMetricsSources = userDefaultsRepository.customMetricsConfiguration.sources
+    private func updateCustomMetricsConfiguration(sources: [CustomMetricsSource]) {
+        customMetricsSources = sources
         metricsBarConfiguration = userDefaultsRepository.metricsBarConfiguration
     }
 
@@ -209,7 +211,7 @@ public final class MetricsBarSettings: Composable {
         case cpuStylePickerSelected(MetricsBarUsageStyle?)
         case memoryStylePickerSelected(MetricsBarUsageStyle?)
         case storageStylePickerSelected(MetricsBarStorageStyle?)
-        case showBatteryToggleSwitched(Bool)
+        case batteryStylePickerSelected(MetricsBarBatteryStyle?)
         case showNetworkToggleSwitched(Bool)
         case showsFanToggleSwitched(Bool)
         case showsKeyboardBatteryToggleSwitched(Bool)

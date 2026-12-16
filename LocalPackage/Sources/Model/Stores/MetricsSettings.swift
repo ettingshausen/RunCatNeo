@@ -110,6 +110,7 @@ public final class MetricsSettings: Composable {
         switch action {
         case let .viewAppeared(screenName):
             logService.notice(.screenView(name: screenName))
+            refreshSystemMetricsConfiguration()
             task?.cancel()
             task = Task.immediate { [weak self, appStateClient, nsWorkspaceClient] in
                 await withTaskGroup { group in

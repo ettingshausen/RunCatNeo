@@ -28,6 +28,7 @@ public struct MetricsBarConfiguration: Codable, Sendable, Equatable {
     public var showsStorage: Bool
     public var storageStyle: MetricsBarStorageStyle = .percentage
     public var showsBattery: Bool
+    public var batteryStyle: MetricsBarBatteryStyle = .percentage
     public var showsNetwork: Bool
     public var showsFan: Bool = false
     public var showsKeyboardBattery: Bool = false
@@ -61,6 +62,7 @@ public struct MetricsBarConfiguration: Codable, Sendable, Equatable {
         showsStorage: Bool,
         storageStyle: MetricsBarStorageStyle = .percentage,
         showsBattery: Bool,
+        batteryStyle: MetricsBarBatteryStyle = .percentage,
         showsNetwork: Bool,
         showsFan: Bool = false,
         showsKeyboardBattery: Bool = false,
@@ -74,6 +76,7 @@ public struct MetricsBarConfiguration: Codable, Sendable, Equatable {
         self.showsStorage = showsStorage
         self.storageStyle = storageStyle
         self.showsBattery = showsBattery
+        self.batteryStyle = batteryStyle
         self.showsNetwork = showsNetwork
         self.showsFan = showsFan
         self.showsKeyboardBattery = showsKeyboardBattery
@@ -90,6 +93,7 @@ public struct MetricsBarConfiguration: Codable, Sendable, Equatable {
         showsStorage = try container.decode(Bool.self, forKey: .showsStorage)
         storageStyle = container.decode(MetricsBarStorageStyle.self, forKey: .storageStyle, default: .percentage)
         showsBattery = try container.decode(Bool.self, forKey: .showsBattery)
+        batteryStyle = container.decode(MetricsBarBatteryStyle.self, forKey: .batteryStyle, default: .percentage)
         showsNetwork = try container.decode(Bool.self, forKey: .showsNetwork)
         showsFan = container.decode(Bool.self, forKey: .showsFan, default: false)
         showsKeyboardBattery = container.decode(Bool.self, forKey: .showsKeyboardBattery, default: false)

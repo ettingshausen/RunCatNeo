@@ -22,10 +22,11 @@
 
 ## Installation
 
-RunCat Neo is available for installation on the App Store.
+RunCat Neo is available for installation on the App Store or via [Homebrew](https://brew.sh).
 
 - Requirement: macOS 26 or higher
 - App Store: https://apps.apple.com/us/app/runcat-neo/id6757801838
+- Homebrew: `brew install --cask runcat-neo`
 - Language:
   - Chinese (simplified)
   - Chinese (traditional)
@@ -45,10 +46,7 @@ RunCat Neo is available for installation on the App Store.
 
 ## Architecture
 
-This project is built using an architecture called [LUCA](https://github.com/Kyome22/LUCA).  
-Please refer to the following article for more details.
-
-https://dev.to/kyome22/luca-a-modern-architecture-for-swiftui-development-3g2i
+This project is built using an architecture called [LUCA](https://kyome22.github.io/LUCA/).
 
 ## Custom Metrics
 

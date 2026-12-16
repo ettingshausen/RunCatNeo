@@ -124,7 +124,7 @@ struct MetricsBarTests {
     }
 
     @MainActor @Test
-    func send_isInsertedChanged_true_refreshes_visibility_when_custom_metrics_configuration_change_is_emitted() async {
+    func send_isInsertedChanged_true_refreshes_visibility_when_source_is_removed() async {
         let appState = AllocatedUnfairLock<AppState>(initialState: .init())
         var initialMetricsBarConfiguration = MetricsBarConfiguration.default
         initialMetricsBarConfiguration.visibleCustomMetricsSourceIDs = [UUID(1)]
@@ -138,9 +138,11 @@ struct MetricsBarTests {
         ))
         await sut.send(.isInsertedChanged(true))
         #expect(sut.metricsBarConfiguration.visibleCustomMetricsSourceIDs == [UUID(1)])
-        let service = CustomMetricsService(.testDependencies(userDefaultsClient: storage.client))
+        let service = CustomMetricsService(.testDependencies(
+            appStateClient: .testDependency(appState),
+            userDefaultsClient: storage.client
+        ))
         service.removeSource(of: UUID(1))
-        appState.withLock { $0.customMetricsConfigurationChanges.send() }
         await waitUntil { sut.metricsBarConfiguration.visibleCustomMetricsSourceIDs.isEmpty }
         #expect(sut.metricsBarConfiguration.visibleCustomMetricsSourceIDs.isEmpty)
         await sut.send(.viewDisappeared)

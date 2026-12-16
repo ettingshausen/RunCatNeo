@@ -36,8 +36,8 @@ public struct AppState: Sendable {
     public var keyboardBatteries = AsyncStreamBundle<[BluetoothKeyboardInfo]>()
     public var customMetricsReconcileObserver: Task<Void, Never>?
     public var customMetricsObservers = [UUID: Task<Void, Never>]()
-    public var customMetricsConfigurationChanges = AsyncStreamBundle<Void>()
     public var aiTokenUsageObserver: Task<Void, Never>?
+    public var customMetricsSources = AsyncStreamBundle<[CustomMetricsSource]>()
     public var runnerAnnouncements = AsyncStreamBundle<[GalleryRunner]>()
     public var runnerBundleLists = AsyncStreamBundle<[RunnerBundle]>()
     public var runnerBundles = AsyncStreamBundle<RunnerBundle>()
