@@ -65,7 +65,7 @@ public final class TouchBarMetricsContainerView: NSView {
     }
 
     private var panel: Panel?
-    private var runnerPickerPage = 0
+    private var runnerPickerScrollOffset: CGFloat = 0
     private let panelStack = NSStackView()
     /// Set while the system close box is already hidden, so the deferred
     /// re-hide does not loop.
@@ -76,7 +76,6 @@ public final class TouchBarMetricsContainerView: NSView {
     private var lastStockStructure: [String] = []
     private var lastExpandedID: UUID?
     private var lastPanel: Panel?
-    private var lastRunnerPickerPage = 0
     private var lastRunnerListCount = 0
     private var lastPrioritizeStocks: Bool?
     private var lastShowsStocks = false
@@ -509,7 +508,6 @@ public final class TouchBarMetricsContainerView: NSView {
             || stockStructure != lastStockStructure
             || expandedStockID != lastExpandedID
             || panel != lastPanel
-            || runnerPickerPage != lastRunnerPickerPage
             || store.runnerBundleList.count != lastRunnerListCount
             || prioritizeStocks != lastPrioritizeStocks
             || showsStocks != lastShowsStocks
@@ -521,7 +519,6 @@ public final class TouchBarMetricsContainerView: NSView {
         lastStockStructure = stockStructure
         lastExpandedID = expandedStockID
         lastPanel = panel
-        lastRunnerPickerPage = runnerPickerPage
         lastRunnerListCount = store.runnerBundleList.count
         lastPrioritizeStocks = prioritizeStocks
         lastShowsStocks = showsStocks
@@ -937,12 +934,9 @@ public final class TouchBarMetricsContainerView: NSView {
 
     // MARK: - Control panel
 
-    /// Nine previews per page: 48pt cells plus both paging arrows fit the
-    /// 597pt usable width. Previews are fitted inside the 46×22pt box so a
-    /// wide runner (Newton's cradle) cannot overlap its neighbours — its
-    /// vertical strings looked like separators between the cells.
-    private static let runnerPickerPageSize = 9
-    private static let runnerCellWidth: CGFloat = 48
+    /// Previews are fitted inside the 38×18pt box so a wide runner (Newton's
+    /// cradle) cannot overlap its neighbours — its vertical strings looked
+    /// like separators between the cells.
     // Match the menu bar runner's 18pt frame height. The previous 46×22pt
     // picker preview enlarged the source artwork noticeably and made pixel
     // edges look soft on the Touch Bar. Keep a little horizontal breathing
@@ -1037,35 +1031,48 @@ public final class TouchBarMetricsContainerView: NSView {
     }
 
     private func buildRunnerPickerPanel() {
-        let runners = store.runnerBundleList
-        let pageSize = Self.runnerPickerPageSize
-        let pageCount = max(1, (runners.count + pageSize - 1) / pageSize)
-        let page = min(max(runnerPickerPage, 0), pageCount - 1)
-        runnerPickerPage = page
-
         panelStack.addArrangedSubview(makeChevronCell(symbol: "chevron.left", identifier: "panel:back"))
-        if page > 0 {
-            panelStack.addArrangedSubview(makeChevronCell(symbol: "chevron.left", identifier: "panel:page:prev"))
-        }
-        let currentRunnerID = store.currentRunnerID
-        let pageRunners = Array(runners.dropFirst(page * pageSize).prefix(pageSize))
-        if pageRunners.isEmpty {
+        let runners = store.runnerBundleList
+        guard !runners.isEmpty else {
             panelStack.addArrangedSubview(makeTextCell(
                 "—",
                 font: .systemFont(ofSize: 10),
                 tint: TouchBarOLEDTheme.dynamicValue
             ))
+            panelStack.addArrangedSubview(Self.spacer())
+            return
         }
-        for runnerBundle in pageRunners {
-            panelStack.addArrangedSubview(makeRunnerCell(
-                bundle: runnerBundle,
-                isCurrent: runnerBundle.runner.id == currentRunnerID
-            ))
+        let currentRunnerID = store.currentRunnerID
+        let picker = TouchBarRunnerPickerView(
+            items: runners.map { bundle in
+                (
+                    id: bundle.runner.id,
+                    view: makeRunnerCell(
+                        bundle: bundle,
+                        isCurrent: bundle.runner.id == currentRunnerID
+                    )
+                )
+            },
+            offset: runnerPickerScrollOffset
+        )
+        picker.onOffsetChange = { [weak self] offset in
+            self?.runnerPickerScrollOffset = offset
         }
-        if page < pageCount - 1 {
-            panelStack.addArrangedSubview(makeChevronCell(symbol: "chevron.right", identifier: "panel:page:next"))
+        picker.onSelection = { [weak self] runnerID in
+            self?.runnerSelected(id: runnerID)
         }
-        panelStack.addArrangedSubview(Self.spacer())
+        panelStack.addArrangedSubview(picker)
+    }
+
+    private func runnerSelected(id: String) {
+        guard let runner = store.runnerBundleList
+            .first(where: { $0.runner.id == id })?.runner else {
+            return
+        }
+        panel = nil
+        Task { await store.send(.runnerSelectionRequested(runner)) }
+        scheduleRebuildIfNeeded()
+        updateVisibleValues()
     }
 
     /// Mirrors the system brightness control: a compact rounded card holding a
@@ -1214,7 +1221,7 @@ public final class TouchBarMetricsContainerView: NSView {
         let cell = NSView()
         cell.identifier = NSUserInterfaceItemIdentifier("panel:runner:\(bundle.runner.id)")
         cell.translatesAutoresizingMaskIntoConstraints = false
-        cell.widthAnchor.constraint(equalToConstant: Self.runnerCellWidth).isActive = true
+        cell.widthAnchor.constraint(equalToConstant: TouchBarRunnerPickerView.cellWidth).isActive = true
         cell.heightAnchor.constraint(equalToConstant: Self.menuCellHeight).isActive = true
         cell.setContentHuggingPriority(.required, for: .horizontal)
         cell.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -1244,9 +1251,6 @@ public final class TouchBarMetricsContainerView: NSView {
             imageView.centerXAnchor.constraint(equalTo: cell.centerXAnchor),
             imageView.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
-
-        let tap = NSClickGestureRecognizer(target: self, action: #selector(panelCellTapped(_:)))
-        cell.addGestureRecognizer(tap)
         return cell
     }
 
@@ -1456,7 +1460,7 @@ public final class TouchBarMetricsContainerView: NSView {
         guard let identifier = sender.view?.identifier?.rawValue else { return }
         switch identifier {
         case "panel:menu:runner":
-            runnerPickerPage = 0
+            runnerPickerScrollOffset = 0
             panel = .runnerPicker
         case "panel:menu:brightness":
             panel = .brightness
@@ -1469,20 +1473,8 @@ public final class TouchBarMetricsContainerView: NSView {
             // The brightness page closes straight back to the main bar, like
             // the system brightness control's close box.
             panel = nil
-        case "panel:page:prev":
-            runnerPickerPage = max(0, runnerPickerPage - 1)
-        case "panel:page:next":
-            runnerPickerPage += 1
         default:
-            guard identifier.hasPrefix("panel:runner:") else { return }
-            let runnerID = String(identifier.dropFirst("panel:runner:".count))
-            guard let runner = store.runnerBundleList
-                .first(where: { $0.runner.id == runnerID })?.runner else {
-                return
-            }
-            // Selecting closes the panel: the new runner is the feedback.
-            panel = nil
-            Task { await store.send(.runnerSelectionRequested(runner)) }
+            break
         }
         scheduleRebuildIfNeeded()
         updateVisibleValues()
